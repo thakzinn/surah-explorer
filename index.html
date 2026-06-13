@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Surah Explorer</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Amiri:wght@400;700&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css">
+  <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+  <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+
+  <style>
+    :root {
+      --bg: linear-gradient(135deg, #e8f0ff 0%, #f8fbff 40%, #e9f6ff 100%);
+      --card: #ffffff;
+      --accent: #116dff;
+      --accent-soft: rgba(17, 109, 255, 0.1);
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --content-size: 16px;
+      --shadow: 0 12px 28px rgba(15, 23, 42, 0.06);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh;
+      font-family: 'Manrope', sans-serif;
+      background: var(--bg); color: var(--text);
+      font-size: var(--content-size);
+      -webkit-font-smoothing: antialiased;
+    }
+    .page { max-width: 1200px; margin: 0 auto; padding: 32px 20px 48px; }
+    a { color: var(--accent); }
+
+    /* ===== Loading ===== */
+    .loading { padding: 60px; text-align: center; color: var(--muted); font-weight: 600; }
+    .spinner {
+      width: 36px; height: 36px; margin: 0 auto 14px;
+      border: 4px solid var(--accent-soft); border-top-color: var(--accent);
+      border-radius: 50%; animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ===== Index table ===== */
+    header.hero {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 18px; padding: 24px 28px; box-shadow: var(--shadow);
+      margin-bottom: 20px; position: relative; overflow: hidden;
+    }
+    header.hero::after {
+      content: ''; position: absolute; inset: -30px -40px auto auto;
+      width: 180px; height: 180px; background: var(--accent-soft);
+      border-radius: 50%; filter: blur(4px);
+    }
+    header.hero h1 { margin: 0 0 6px; font-size: 30px; letter-spacing: -0.4px; }
+    header.hero p { margin: 0; color: var(--muted); font-weight: 600; font-size: 14px; }
+    .table-shell {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 18px; padding: 18px; box-shadow: var(--shadow);
+    }
+    table.dataTable { width: 100% !important; border-collapse: collapse; }
+    table.dataTable thead th {
+      background: #f8fafc; font-weight: 700; color: var(--muted);
+      border-bottom: 1px solid var(--border); padding: 12px;
+    }
+    table.dataTable tbody td { padding: 12px; border-bottom: 1px solid #f1f5f9; }
+    table.dataTable tbody tr:hover { background: #f8fbff; }
+    .action-link {
+      display: inline-flex; align-items: center; padding: 8px 14px;
+      border-radius: 10px; background: var(--accent); color: #fff;
+      font-weight: 700; text-decoration: none;
+      box-shadow: 0 6px 16px rgba(17, 109, 255, 0.28);
+      transition: transform 120ms ease, box-shadow 120ms ease;
+    }
+    .action-link:hover { transform: translateY(-1px); box-shadow: 0 10px 22px rgba(17, 109, 255, 0.32); }
+    .dataTables_filter input {
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 8px 12px; font-family: inherit; margin-left: 8px;
+    }
+    .dataTables_paginate .paginate_button { border-radius: 8px !important; padding: 6px 12px !important; }
+    .dataTables_paginate .paginate_button.current {
+      background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important;
+    }
+    .empty-state { padding: 40px; text-align: center; color: var(--muted); font-weight: 600; }
+
+    /* ===== Surah view ===== */
+    header.surah-hero {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 18px; padding: 28px; box-shadow: var(--shadow);
+      margin-bottom: 24px; overflow: hidden; position: sticky; top: 12px; z-index: 10;
+      transition: padding 200ms ease, border-radius 200ms ease, box-shadow 200ms ease;
+    }
+    header.surah-hero::after {
+      content: ''; position: absolute; inset: 12px -40px auto auto;
+      width: 160px; height: 160px; background: var(--accent-soft);
+      border-radius: 40%; filter: blur(2px); transition: opacity 200ms ease;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: var(--accent-soft); color: var(--accent);
+      padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 13px;
+      transition: font-size 200ms ease, padding 200ms ease;
+    }
+    .title { font-size: 32px; margin: 8px 0 4px; letter-spacing: -0.4px; transition: font-size 200ms ease, margin 200ms ease; }
+    .subtitle { margin: 0; color: var(--muted); font-size: 15px; max-height: 40px; opacity: 1; transition: max-height 200ms ease, opacity 200ms ease, margin 200ms ease; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-top: 16px; align-items: center; transition: margin-top 200ms ease; }
+    header.surah-hero.scrolled { padding: 6px 12px; border-radius: 12px; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08); display: flex; align-items: center; gap: 10px; }
+    header.surah-hero.scrolled::after { opacity: 0; }
+    header.surah-hero.scrolled .pill { font-size: 10px; padding: 3px 8px; flex-shrink: 0; }
+    header.surah-hero.scrolled .title { font-size: 14px; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    header.surah-hero.scrolled .subtitle { max-height: 0; opacity: 0; margin: 0; overflow: hidden; }
+    header.surah-hero.scrolled .toolbar { margin-top: 0; flex-shrink: 0; }
+    header.surah-hero.scrolled .controls { margin-left: 0; gap: 4px; }
+    header.surah-hero.scrolled .controls-label { display: none; }
+    header.surah-hero.scrolled .size-btn { width: 28px; height: 28px; font-size: 14px; border-radius: 8px; }
+    header.surah-hero.scrolled .controls output { font-size: 12px; min-width: 24px; }
+    .nav-link { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 10px; background: #f1f5f9; color: var(--text); text-decoration: none; font-weight: 700; font-size: 13px; transition: background 120ms ease; }
+    .nav-link:hover { background: #e2e8f0; }
+    .nav-link.primary { background: var(--accent); color: #fff; }
+    .nav-link.primary:hover { background: #0b5fd9; }
+    .controls { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+    .controls-label { color: var(--muted); font-weight: 700; font-size: 12px; letter-spacing: 0.4px; text-transform: uppercase; margin-right: 4px; }
+    .size-btn { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 20px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background 120ms ease, transform 120ms ease; -webkit-tap-highlight-color: transparent; }
+    .size-btn:hover { background: #f1f5f9; }
+    .size-btn:active { transform: scale(0.95); }
+    .size-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .controls output { font-weight: 700; min-width: 36px; text-align: center; font-size: 14px; padding: 0 4px; }
+    .verse-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+    .verse-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px; }
+    .verse-badge { display: inline-flex; align-self: flex-start; padding: 6px 12px; border-radius: 10px; background: #0ea5e95c; color: #075985; font-weight: 700; font-size: 13px; }
+    .verse-data { display: flex; flex-direction: column; gap: 12px; }
+    .verse-row { display: grid; grid-template-columns: 110px 1fr; gap: 16px; align-items: start; padding: 10px 14px; border-radius: 12px; background: #f8fbff; }
+    .label { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; }
+    .value { color: var(--text); line-height: 1.6; font-weight: 500; }
+    .value[dir="rtl"] { font-family: 'Amiri', serif; font-size: calc(var(--content-size) * 1.35); line-height: 2; text-align: right; }
+
+    /* ===== Error ===== */
+    .error-card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 32px; box-shadow: var(--shadow); text-align: center; }
+    .error-card h1 { margin: 0 0 12px; font-size: 26px; }
+    .error-card p { color: var(--muted); margin: 0 0 20px; }
+    .back-link { display: inline-block; padding: 10px 18px; border-radius: 10px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 700; }
+
+    @media (max-width: 640px) {
+      .title { font-size: 24px; }
+      .verse-row { grid-template-columns: 1fr; gap: 6px; }
+      .controls { margin-left: 0; width: 100%; }
+      header.surah-hero { position: static; }
+    }
+    @media print {
+      :root { --bg: #fff; }
+      body { background: #fff; }
+      .toolbar, .controls { display: none !important; }
+      header.surah-hero { position: static; box-shadow: none; border: none; padding: 0 0 12px; }
+      .verse-card { box-shadow: none; break-inside: avoid; page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page" id="app">
+    <div class="loading"><div class="spinner"></div>Loading…</div>
+  </div>
+
+  <script>
+  // ======================================================================
+  //  CONFIG  — แก้เฉพาะตรงนี้ (พอร์ตจาก Code.gs)
+  // ======================================================================
+  const CONFIG = {
+    SHEET_ID: '1u5M1RO2IlSBUpd_nssP5PrA2HRcePxJ-GrnyHdkXzXQ',
+    INDEX_SHEET_NAME: 'index',
+    DEFAULT_DISPLAY_COLUMNS: 'B,C,D',
+    SURAH_METADATA_COLUMNS: 'B,C,D',
+    TOTAL_SURAHS: 114,
+  };
+
+  // ======================================================================
+  //  DATA LAYER  — ดึงผ่าน gviz CSV endpoint (read-only, ไม่ต้องมี API key)
+  //  ต้องตั้งค่า Sheet: Share > Anyone with the link > Viewer
+  // ======================================================================
+  function gvizCsvUrl(sheetName) {
+    return 'https://docs.google.com/spreadsheets/d/' + CONFIG.SHEET_ID +
+           '/gviz/tq?tqx=out:csv&sheet=' + encodeURIComponent(sheetName);
+  }
+
+  function fetchSheet(sheetName) {
+    return new Promise((resolve, reject) => {
+      Papa.parse(gvizCsvUrl(sheetName), {
+        download: true,
+        skipEmptyLines: true,
+        complete: (results) => {
+          const data = results.data || [];
+          // gviz ส่ง HTML/error เมื่อ sheet ไม่มีหรือไม่ได้แชร์ -> data จะว่างหรือผิดรูป
+          if (!data.length) {
+            return reject(new Error('Sheet "' + sheetName + '" not found, or the Spreadsheet is not shared as "Anyone with the link: Viewer".'));
+          }
+          resolve(data);
+        },
+        error: (err) => reject(new Error('Network error loading "' + sheetName + '": ' + err.message)),
+      });
+    });
+  }
+
+  // ======================================================================
+  //  PURE LOGIC  — พอร์ต 1:1 จาก Code.gs (ทดสอบผ่าน node แล้ว)
+  // ======================================================================
+  function toColumnIndex(column) {
+    const s = String(column).toUpperCase();
+    let n = 0;
+    for (let i = 0; i < s.length; i++) {
+      const code = s.charCodeAt(i) - 64;
+      if (code < 1 || code > 26) return -1;
+      n = n * 26 + code;
+    }
+    return n - 1;
+  }
+  function parseDisplayColumns(displayParam, headerLength) {
+    const columns = displayParam.toUpperCase().split(',').map(c => c.trim()).filter(Boolean);
+    if (columns.includes('A')) throw new Error('Column "A" cannot be included in the display parameter.');
+    return Array.from(new Set(columns)).map(col => {
+      const index = toColumnIndex(col);
+      if (index < 0 || index >= headerLength) throw new Error('Column "' + col + '" is out of range for this sheet.');
+      return index;
+    });
+  }
+  function extractColumns(row, columns) {
+    return columns.split(',').map(col => row[toColumnIndex(col.trim())]);
+  }
+  function findSurahRow(data, surah) {
+    return data.find(row => String(row[0]).trim() === String(surah).trim());
+  }
+  function buildVerses(data, indices) {
+    return data.slice(1).map(row => ({ number: row[0], data: indices.map(i => row[i]) }));
+  }
+  function generateTitle(name, meaning) {
+    if (name && meaning) return name + ' (' + meaning + ')';
+    if (name) return name;
+    return 'Surah Information';
+  }
+
+  // ======================================================================
+  //  HELPERS
+  // ======================================================================
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function getParams() {
+    const p = new URLSearchParams(location.search);
+    return { surah: p.get('surah'), display: p.get('display') };
+  }
+  const APP = document.getElementById('app');
+  const setLoading = () => { APP.innerHTML = '<div class="loading"><div class="spinner"></div>Loading…</div>'; };
+
+  // ======================================================================
+  //  RENDER: INDEX TABLE
+  // ======================================================================
+  async function renderIndexTable(params) {
+    const displayParam = params.display || CONFIG.DEFAULT_DISPLAY_COLUMNS;
+    const indexData = await fetchSheet(CONFIG.INDEX_SHEET_NAME);
+    const header = indexData[0] || [];
+    const dataRows = indexData.length > 1 ? indexData.slice(1) : [];
+
+    document.title = 'Surah Explorer';
+
+    let html = ''
+      + '<header class="hero">'
+      + '  <h1>Surah Explorer</h1>'
+      + '  <p>Scan every Surah at a glance, then jump straight into the verses you need.</p>'
+      + '</header>'
+      + '<div class="table-shell">';
+
+    if (!dataRows.length) {
+      html += '<div class="empty-state">No Surahs found.</div></div>';
+      APP.innerHTML = html;
+      return;
+    }
+
+    html += '<table id="dataTable" class="display" style="width:100%"><thead><tr>';
+    header.forEach(col => { html += '<th>' + esc(col) + '</th>'; });
+    html += '<th>Action</th></tr></thead><tbody>';
+
+    dataRows.forEach(row => {
+      html += '<tr>';
+      row.forEach(cell => { html += '<td>' + esc(cell) + '</td>'; });
+      const url = '?surah=' + encodeURIComponent(row[0]) + '&display=' + encodeURIComponent(displayParam);
+      html += '<td><a class="action-link" href="' + esc(url) + '">View</a></td></tr>';
+    });
+    html += '</tbody></table></div>';
+    APP.innerHTML = html;
+
+    $('#dataTable').DataTable({
+      order: [[0, 'asc']],
+      pageLength: 25,
+      lengthMenu: [[10, 25, 50, 114], [10, 25, 50, 'All']],
+      columnDefs: [{ targets: -1, orderable: false, searchable: false, width: '110px' }],
+      language: { search: '', searchPlaceholder: 'Search Surahs…' },
+    });
+  }
+
+  // ======================================================================
+  //  RENDER: SURAH VIEW
+  // ======================================================================
+  async function renderSurahView(params) {
+    const surah = Number(params.surah) || 1;
+    const displayParam = params.display || CONFIG.DEFAULT_DISPLAY_COLUMNS;
+
+    const indexData = await fetchSheet(CONFIG.INDEX_SHEET_NAME);
+    const surahRow = findSurahRow(indexData, surah);
+    if (!surahRow) throw new Error('Surah ' + surah + ' not found in "' + CONFIG.INDEX_SHEET_NAME + '".');
+
+    const meta = extractColumns(surahRow, CONFIG.SURAH_METADATA_COLUMNS);
+    const surahName = meta[0], meaning = meta[1];
+
+    const surahSheetName = 'surah_' + surah;
+    const surahData = await fetchSheet(surahSheetName);
+    if (!surahData || !surahData.length) throw new Error('No data found in sheet "' + surahSheetName + '".');
+
+    const surahHeader = surahData[0];
+    const columnIndices = parseDisplayColumns(displayParam, surahHeader.length);
+    const verses = buildVerses(surahData, columnIndices);
+    const columns = columnIndices.map(i => surahHeader[i]);
+
+    document.title = generateTitle(surahName, meaning);
+
+    const prev = surah > 1 ? surah - 1 : null;
+    const next = surah < CONFIG.TOTAL_SURAHS ? surah + 1 : null;
+    const navUrl = (n) => '?surah=' + n + '&display=' + encodeURIComponent(displayParam);
+
+    let html = ''
+      + '<header class="surah-hero">'
+      + '  <div class="pill">Surah ' + esc(surah) + ' &middot; ' + esc(surah) + '/114</div>'
+      + '  <h1 class="title">' + esc(surahName) + '</h1>'
+      + '  <p class="subtitle">' + esc(meaning) + '</p>'
+      + '  <div class="toolbar">'
+      + '    <a class="nav-link" href="./">&larr; Index</a>'
+      + (prev ? '<a class="nav-link" href="' + esc(navUrl(prev)) + '">&larr; Prev</a>' : '')
+      + (next ? '<a class="nav-link primary" href="' + esc(navUrl(next)) + '">Next &rarr;</a>' : '')
+      + '    <div class="controls" role="group" aria-label="font size">'
+      + '      <span class="controls-label">ขนาดอักษร</span>'
+      + '      <button type="button" class="size-btn" id="fontDec" aria-label="decrease">&minus;</button>'
+      + '      <output id="fontSizeValue">16</output>'
+      + '      <button type="button" class="size-btn" id="fontInc" aria-label="increase">+</button>'
+      + '    </div>'
+      + '  </div>'
+      + '</header>'
+      + '<section class="verse-grid">';
+
+    if (!verses.length) {
+      html += '<div class="empty-state">No verses available for this selection.</div>';
+    }
+    verses.forEach(verse => {
+      html += '<article class="verse-card"><div class="verse-badge">Verse ' + esc(verse.number) + '</div><div class="verse-data">';
+      for (let i = 0; i < columns.length; i++) {
+        const isArabic = /arab/i.test(String(columns[i] || ''));
+        html += '<div class="verse-row"><div class="label">' + esc(columns[i]) + '</div>'
+              + '<div class="value"' + (isArabic ? ' dir="rtl" lang="ar"' : '') + '>' + esc(verse.data[i] || '') + '</div></div>';
+      }
+      html += '</div></article>';
+    });
+    html += '</section>';
+    APP.innerHTML = html;
+
+    wireFontControls();
+    wireStickyHeader();
+  }
+
+  // ======================================================================
+  //  RENDER: ERROR
+  // ======================================================================
+  function renderError(message) {
+    document.title = 'Error';
+    APP.innerHTML = ''
+      + '<div class="error-card">'
+      + '  <h1>Something went wrong</h1>'
+      + '  <p>' + esc(message) + '</p>'
+      + '  <a class="back-link" href="./">Back to Index</a>'
+      + '</div>';
+  }
+
+  // ======================================================================
+  //  UI behaviours (พอร์ตจาก index.html เดิม)
+  // ======================================================================
+  function wireFontControls() {
+    const dec = document.getElementById('fontDec');
+    const inc = document.getElementById('fontInc');
+    const output = document.getElementById('fontSizeValue');
+    if (!dec || !inc || !output) return;
+    const root = document.documentElement;
+    const KEY = 'quran:fontSize';
+    const MIN = 12, STEP = 2;
+    let size = 16;
+    const saved = parseInt(localStorage.getItem(KEY), 10);
+    if (!isNaN(saved) && saved >= MIN) size = saved;
+    const apply = () => {
+      root.style.setProperty('--content-size', size + 'px');
+      output.textContent = size;
+      dec.disabled = size <= MIN;
+      try { localStorage.setItem(KEY, String(size)); } catch (_) {}
+    };
+    dec.addEventListener('click', () => { size = Math.max(MIN, size - STEP); apply(); });
+    inc.addEventListener('click', () => { size = size + STEP; apply(); });
+    apply();
+  }
+  function wireStickyHeader() {
+    const hero = document.querySelector('header.surah-hero');
+    if (!hero) return;
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        hero.classList.toggle('scrolled', window.scrollY > 80);
+        ticking = false;
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+  }
+
+  // ======================================================================
+  //  ROUTER  (เทียบเท่า doGet)
+  // ======================================================================
+  async function main() {
+    setLoading();
+    const params = getParams();
+    try {
+      if (!params.surah && !params.display) {
+        await renderIndexTable(params);
+      } else {
+        await renderSurahView(params);
+      }
+    } catch (err) {
+      renderError(err && err.message ? err.message : String(err));
+    }
+  }
+  main();
+  </script>
+</body>
+</html>
