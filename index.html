@@ -10,9 +10,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Amiri:wght@400;700&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css">
+  <link rel="stylesheet" href="https://cdn.datatables.net/responsive/2.5.0/css/responsive.dataTables.min.css">
   <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
   <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.datatables.net/responsive/2.5.0/js/dataTables.responsive.min.js"></script>
 
   <style>
     :root {
@@ -178,29 +179,72 @@
   };
 
   // ======================================================================
-  //  DATA LAYER  — ดึงผ่าน gviz CSV endpoint (read-only, ไม่ต้องมี API key)
+  //  DATA LAYER  — ดึงผ่าน gviz JSON + JSONP (<script> tag)
+  //  เหตุผล: gviz "ไม่ส่ง CORS header" -> fetch/XHR ข้ามโดเมนถูกบล็อก
+  //          แต่ <script> tag ไม่ติดกฎ same-origin -> ใช้ responseHandler callback
   //  ต้องตั้งค่า Sheet: Share > Anyone with the link > Viewer
   // ======================================================================
-  function gvizCsvUrl(sheetName) {
-    return 'https://docs.google.com/spreadsheets/d/' + CONFIG.SHEET_ID +
-           '/gviz/tq?tqx=out:csv&sheet=' + encodeURIComponent(sheetName);
+  function stripHtml(s) {
+    return String(s == null ? '' : s).replace(/<[^>]+>/g, '').trim();
+  }
+
+  // แปลง gviz JSON table -> 2D array (เลียนแบบ getDataRange().getValues())
+  // ใช้ headers=1 ให้แถวแรกกลายเป็น cols.label -> ไม่โดน type-coercion ทำหาย
+  function gvizToArray(table) {
+    if (!table || !table.cols) return [];
+    const header = table.cols.map(c => (c.label != null ? c.label : ''));
+    const rows = (table.rows || []).map(r =>
+      (r.c || []).map(cell => {
+        if (cell == null) return '';
+        if (cell.f != null) return cell.f;   // ค่าที่ฟอร์แมตแล้ว (เช่นเลข)
+        if (cell.v != null) return cell.v;   // ค่าดิบ (เช่นข้อความอาหรับ)
+        return '';
+      })
+    );
+    return [header, ...rows];
   }
 
   function fetchSheet(sheetName) {
     return new Promise((resolve, reject) => {
-      Papa.parse(gvizCsvUrl(sheetName), {
-        download: true,
-        skipEmptyLines: true,
-        complete: (results) => {
-          const data = results.data || [];
-          // gviz ส่ง HTML/error เมื่อ sheet ไม่มีหรือไม่ได้แชร์ -> data จะว่างหรือผิดรูป
-          if (!data.length) {
-            return reject(new Error('Sheet "' + sheetName + '" not found, or the Spreadsheet is not shared as "Anyone with the link: Viewer".'));
+      const cbName = '__gviz_cb_' + Math.random().toString(36).slice(2);
+      const url = 'https://docs.google.com/spreadsheets/d/' + CONFIG.SHEET_ID +
+        '/gviz/tq?tqx=responseHandler:' + cbName + ';out:json' +
+        '&headers=1&sheet=' + encodeURIComponent(sheetName);
+
+      const script = document.createElement('script');
+      let done = false;
+      const cleanup = () => {
+        done = true;
+        try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
+        if (script.parentNode) script.parentNode.removeChild(script);
+        clearTimeout(timer);
+      };
+      const timer = setTimeout(() => {
+        if (done) return;
+        cleanup();
+        reject(new Error('Timed out loading "' + sheetName + '". Make sure the Spreadsheet is shared as "Anyone with the link: Viewer".'));
+      }, 15000);
+
+      window[cbName] = (response) => {
+        if (done) return;
+        cleanup();
+        try {
+          if (!response || response.status === 'error') {
+            const e = response && response.errors && response.errors[0];
+            const msg = e ? (e.detailed_message || e.message || 'gviz error') : 'Unknown gviz error';
+            return reject(new Error('Sheet "' + sheetName + '": ' + stripHtml(msg)));
           }
-          resolve(data);
-        },
-        error: (err) => reject(new Error('Network error loading "' + sheetName + '": ' + err.message)),
-      });
+          resolve(gvizToArray(response.table));
+        } catch (err) { reject(err); }
+      };
+
+      script.onerror = () => {
+        if (done) return;
+        cleanup();
+        reject(new Error('Could not load "' + sheetName + '". The Spreadsheet may be private — share it as "Anyone with the link: Viewer".'));
+      };
+      script.src = url;
+      document.head.appendChild(script);
     });
   }
 
@@ -294,10 +338,15 @@
     APP.innerHTML = html;
 
     $('#dataTable').DataTable({
+      responsive: true,
       order: [[0, 'asc']],
       pageLength: 25,
       lengthMenu: [[10, 25, 50, 114], [10, 25, 50, 'All']],
-      columnDefs: [{ targets: -1, orderable: false, searchable: false, width: '110px' }],
+      columnDefs: [
+        { targets: 0, responsivePriority: 1 },                                  // Number — อยู่เสมอ
+        { targets: -1, responsivePriority: 2, orderable: false, searchable: false }, // Action — อยู่เสมอ
+        { targets: 2, responsivePriority: 3 },                                  // Translated Name — อยู่ถ้าพื้นที่พอ
+      ],
       language: { search: '', searchPlaceholder: 'Search Surahs…' },
     });
   }
